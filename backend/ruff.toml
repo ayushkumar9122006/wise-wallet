@@ -1,0 +1,11 @@
+line-length = 130
+target-version = "py312"
+extend-exclude = ["*/migrations/*"]
+
+[lint]
+select = ["E", "F", "W", "I", "B", "UP", "DJ"]
+ignore = ["DJ001", "DJ008"]
+
+[lint.per-file-ignores]
+"ai_assistant/services.py" = ["E501"]  # the prompt is prose
+"tests/*" = ["E501"]
