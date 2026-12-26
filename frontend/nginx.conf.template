@@ -1,0 +1,48 @@
+# Without the query string, which can hold search text and amounts
+log_format brief '$remote_addr [$time_local] $request_method $uri $status $request_time';
+
+# Keep what a TLS proxy in front says about the original request
+map $http_x_forwarded_proto $original_scheme {
+    default $http_x_forwarded_proto;
+    ""      $scheme;
+}
+
+server {
+    listen 8080;
+    server_tokens off;
+    access_log /var/log/nginx/access.log brief;
+    root /usr/share/nginx/html;
+
+    # Several bank receipts can be imported at once; Django limits each file
+    client_max_body_size 25m;
+
+    gzip on;
+    gzip_types text/css application/javascript application/json image/svg+xml;
+
+    # A variable makes nginx look the address up again after the backend is replaced
+    resolver ${NGINX_LOCAL_RESOLVERS} valid=10s;
+    set $backend backend:8000;
+
+    location ~ ^/(api|admin|static)/ {
+        proxy_pass http://$backend;
+        proxy_set_header Host $http_host;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $original_scheme;
+        proxy_read_timeout 150s;
+    }
+
+    location /assets/ {
+        # File names change with their content
+        add_header Cache-Control "public, max-age=31536000, immutable";
+        add_header X-Content-Type-Options nosniff;
+    }
+
+    location / {
+        try_files $uri /index.html;
+        add_header Cache-Control "no-cache";
+        add_header X-Content-Type-Options nosniff;
+        add_header Referrer-Policy same-origin;
+        # Styles are inserted at run time by the component library
+        add_header Content-Security-Policy "default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'";
+    }
+}

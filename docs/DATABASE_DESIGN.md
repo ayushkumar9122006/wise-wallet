@@ -94,4 +94,4 @@ replaced columns. All three reverse.
 | Users | `currency = BRL`, which is what the old UI always displayed |
 | Duplicate wallets for one user | Merged into the oldest, balances summed |
 
-Back up first: see `DEPLOYMENT.md`.
+Back up first: see [DEPLOYMENT.md](DEPLOYMENT.md).

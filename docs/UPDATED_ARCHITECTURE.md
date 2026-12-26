@@ -75,7 +75,7 @@ question ─► provider configured? ─ no ──► rule-based intent matching
 
 ## Forecasting
 
-Candidates: last month, 3-month mean, 6-month mean, and (with 12+ complete months) a scikit-learn
+Candidates: last month, 3-month mean, 6-month mean, and (with 18+ complete months) a scikit-learn
 ridge regression on trend and season. Each is scored by predicting past months using only earlier
 data; the lowest error wins, so ML is used only when it beats the averages. The range comes from those past
 errors, and is not shown with fewer than 6 of them.

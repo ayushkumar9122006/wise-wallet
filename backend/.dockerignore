@@ -1,0 +1,8 @@
+**/__pycache__
+.env
+.ruff_cache
+*.sqlite3
+media
+staticfiles
+modelling
+tests

@@ -2,7 +2,7 @@
 Django settings for WiseWallet.
 
 Everything that differs between environments comes from environment variables
-(or backend/.env); see .env.example at the repository root.
+(or a .env file at the repository root); see .env.example there.
 """
 from datetime import timedelta
 from pathlib import Path
