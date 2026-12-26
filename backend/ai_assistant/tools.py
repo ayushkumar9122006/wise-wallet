@@ -15,7 +15,7 @@ from analytics import forecasting
 from analytics import services as analytics
 from budgets import services as budgets
 from core import ledger
-from core.money import ZERO, money, percent
+from core.money import ZERO, format_money, money, percent
 from core.periods import Period, comparable_previous, month_of, previous, user_today, year_of
 from recurring import services as recurring
 from savings import services as savings
@@ -165,6 +165,9 @@ class Toolbox:
                 rows += self._budget_rows(status, 'Budget: ')
         return card(f'{match.name}, {PERIODS[period].lower()}', rows, self._span(dates))
 
+    def _money(self, amount):
+        return format_money(amount, self.wallet.user.currency)
+
     def recurring_payments(self):
         schedules = [s for s in self.wallet.recurring.filter(is_active=True, type='EXPENSE', next_date__isnull=False)]
         schedules.sort(key=lambda s: -recurring.monthly_cost(s))
@@ -185,7 +188,9 @@ class Toolbox:
         rows = []
         for i, label in enumerate(('this month', 'next month')):
             expense = data['expense']['points'][i]
-            hint = f'most likely {expense["low"]} to {expense["high"]}' if expense['low'] is not None else ''
+            hint = ''
+            if expense['low'] is not None:
+                hint = f'most likely {self._money(expense["low"])} to {self._money(expense["high"])}'
             rows += [row(f'Expenses {label}', expense['predicted'], 'money', hint),
                      row(f'Income {label}', data['income']['points'][i]['predicted']),
                      row(f'Savings {label}', data['savings'][i]['predicted'])]
@@ -210,7 +215,7 @@ class Toolbox:
         rows = []
         for goal in goals:
             when, basis = goal.estimate()
-            hint = f'{goal.percent}% of {goal.plan.amount}'
+            hint = f'{goal.percent}% of {self._money(goal.plan.amount)}'
             if when:
                 hint += f', expected {when:%B %Y} at your {"actual" if basis == "ACTUAL" else "planned"} pace'
             rows.append(row(goal.plan.title, goal.saved, 'money', hint))

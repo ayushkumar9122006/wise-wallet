@@ -1,34 +1,26 @@
-import { CssBaseline, ThemeProvider } from "@mui/material";
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { QueryClientProvider } from "@tanstack/react-query";
 import { SnackbarProvider } from "notistack";
-import { RouterProvider } from "react-router-dom";
-import { AuthProvider } from "./context/AuthContext";
-import { router } from "./main";
-import { darkTheme } from "./theme";
+import { StrictMode, useState } from "react";
+import { createBrowserRouter, RouterProvider } from "react-router-dom";
+import { createQueryClient } from "./api/queryClient";
+import AuthProvider from "./auth/AuthProvider";
+import ColorMode from "./ColorMode";
+import { routes } from "./routes";
 
-function App() {
-  const queryClient = new QueryClient({
-    defaultOptions: {
-      queries: {
-        staleTime: Infinity,
-      },
-    },
-  });
-
+export default function App() {
+  const [client] = useState(createQueryClient);
+  const [router] = useState(() => createBrowserRouter(routes));
   return (
-    // <React.StrictMode>
-    <ThemeProvider theme={darkTheme}>
-      <CssBaseline />
-      <QueryClientProvider client={queryClient}>
-        <SnackbarProvider maxSnack={3}>
-          <AuthProvider>
-            <RouterProvider router={router} />
-          </AuthProvider>
-        </SnackbarProvider>
-      </QueryClientProvider>
-    </ThemeProvider>
-    // </React.StrictMode>
+    <StrictMode>
+      <ColorMode>
+        <QueryClientProvider client={client}>
+          <SnackbarProvider maxSnack={3} anchorOrigin={{ vertical: "bottom", horizontal: "right" }}>
+            <AuthProvider>
+              <RouterProvider router={router} />
+            </AuthProvider>
+          </SnackbarProvider>
+        </QueryClientProvider>
+      </ColorMode>
+    </StrictMode>
   );
 }
-
-export default App;

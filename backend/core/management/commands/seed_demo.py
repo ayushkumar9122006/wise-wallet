@@ -85,8 +85,8 @@ class Command(BaseCommand):
             RecurringTransaction.objects.create(wallet=wallet, account=main, title=title, type='EXPENSE', value=value,
                                                 label=labels[category], frequency=frequency, start_date=when, next_date=when)
         start = periods[-3].start if len(periods) > 2 else periods[0].start
-        for name, category, amount, rollover in (('Groceries', 'Groceries', 450, False), ('Eating out', 'Eating out', 150, True),
-                                                 ('Shopping', 'Shopping', 200, False), ('Everything', None, 3000, False)):
+        for name, category, amount, rollover in (('Groceries', 'Groceries', 600, False), ('Eating out', 'Eating out', 190, True),
+                                                 ('Shopping', 'Shopping', 200, False), ('Everything', None, 3800, False)):
             Budget.objects.create(wallet=wallet, name=name, category=labels.get(category), amount=amount, start_date=start,
                                   rollover=rollover)
         for title, target, kind, saved, monthly in (('Emergency fund', 7500, 'EMERGENCY', 300, 300),
