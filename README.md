@@ -30,26 +30,77 @@ Built with **Django** and **React**. You run it yourself, so your records stay w
 - **Receipt scanning**: reads merchant, date, total and items on your server. Nothing is saved until you confirm it.
 - **Reports** with Excel export, **notifications** in the app and by email, light and dark mode, phone to desktop.
 
-## Quick start with Docker
+## Setup
 
-```bash
-cp .env.example .env
-```
+Choose one: **Docker** to use the app, or [Development](#development) to work on the code.
 
-Fill in `SECRET_KEY` and `POSTGRES_PASSWORD`, then:
+### With Docker
 
-```bash
-docker compose up -d --build
-```
+You need [Docker](https://docs.docker.com/get-docker/) with Compose. Nothing else has to be installed.
 
-Open <http://localhost:8080>. [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md) covers HTTPS, backups and updates.
+1. Get the code:
+
+   ```bash
+   git clone https://github.com/ayushkumar9122006/wise-wallet.git
+   cd wise-wallet
+   ```
+
+2. Create your settings file:
+
+   ```bash
+   cp .env.example .env
+   ```
+
+3. Run this twice, to get two different random values:
+
+   ```bash
+   openssl rand -hex 32
+   ```
+
+   Open `.env` and paste one after `SECRET_KEY=` and the other after `POSTGRES_PASSWORD=`. Keep this file private.
+
+4. Build and start. The first time takes a few minutes:
+
+   ```bash
+   docker compose up -d --build
+   ```
+
+5. Open <http://localhost:8080> and create your account. In Safari, first set `COOKIE_SECURE=False` in `.env`
+   and repeat step 4.
+
+If something does not start, `docker compose ps` shows which part, and `docker compose logs` why. `docker compose down` stops
+the app and keeps your data. **`docker compose down -v` deletes your data.**
+
+### First steps in the app
+
+1. **Settings → Accounts**: add your accounts and what is in them now. Enter what you owe as a negative balance.
+2. **Transactions → Import**: load a CSV file from your bank, or add transactions by hand.
+3. **Budgets**, **Savings goals** and **Recurring payments**: set up what you want to follow.
+
+Forecasts and suggestions appear after a few complete months of transactions.
+
+### Optional extras
+
+Edit `.env`, then run `docker compose up -d` again.
+
+| To get | Set |
+|---|---|
+| AI-written answers | `AI_API_KEY`, from the [Claude Console](https://platform.claude.com/). See [AI and your data](#ai-and-your-data) |
+| Notification emails | `EMAIL_BACKEND`, `EMAIL_HOST`, `EMAIL_HOST_USER`, `EMAIL_HOST_PASSWORD`, `DEFAULT_FROM_EMAIL`. Each user then turns email on in Settings |
+| Access from the internet | HTTPS and a domain: follow [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md#publishing-it) |
+
+### Upgrading from the original version
+
+Copy `backend/db.sqlite3` somewhere safe, then follow
+[the upgrade notes](docs/DEPLOYMENT.md#from-the-version-before-accounts-and-budgets). Everyone signs in again once, old recurring
+transactions arrive paused, and the currency is set to BRL.
 
 ## Development
 
 You need Python 3.12 and Node 22, and for reading receipts [Tesseract](https://tesseract-ocr.github.io/) (`apt install tesseract-ocr`,
 `brew install tesseract`). Without Tesseract everything else works.
 
-1. Settings: copy `.env.example` to `.env`, set `SECRET_KEY` to any long text and `DEBUG=True`.
+1. Settings: copy `.env.example` to `.env` in the main folder, set `SECRET_KEY` to any long text and `DEBUG=True`.
 
 2. Backend, on <http://localhost:8000> with SQLite:
 
@@ -69,9 +120,10 @@ You need Python 3.12 and Node 22, and for reading receipts [Tesseract](https://t
    npm run dev
    ```
 
-4. Optional: invented data to look at, for `demo@example.com` with the password you choose:
+4. Optional: invented data to look at, for `demo@example.com` with the password you choose. In a third terminal:
 
    ```bash
+   cd backend && source ../env/bin/activate
    python manage.py seed_demo --password <password>
    ```
 
@@ -127,9 +179,11 @@ the original `/api/` endpoints still work. Amounts are decimal strings, and erro
 
 ## Known limits
 
+- The assistant has only been tested with a stand-in for the AI provider, and the Docker images were not built during
+  development. Please open an issue if either gives you trouble.
 - One currency per user. Changing it changes the symbol and does not convert amounts.
 - There is no "forgot password" email yet; whoever runs the server can set a new password with
-  `python manage.py changepassword <email>`.
+  `docker compose exec backend python manage.py changepassword <email>`.
 - No direct bank connections: use CSV import. Nubank PDF receipts are not supported.
 - Transactions dated in the future already count in account balances.
 
