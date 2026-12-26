@@ -1,0 +1,82 @@
+# Production-like setup: see docs/DEPLOYMENT.md. Needs a .env file made from .env.example.
+name: wisewallet
+
+x-backend: &backend
+  build: ./backend
+  image: wisewallet-backend
+  restart: unless-stopped
+  env_file: .env
+  environment:
+    DATABASE_URL: postgres://wisewallet:${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}@db/wisewallet
+    REDIS_URL: redis://redis:6379/0
+    MEDIA_ROOT: /data/media
+    # localhost is for the health check
+    ALLOWED_HOSTS: ${ALLOWED_HOSTS:-localhost},localhost
+    # nginx, plus the TLS proxy if there is one
+    NUM_PROXIES: ${NUM_PROXIES:-1}
+  volumes:
+    - media:/data/media
+
+services:
+  db:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: wisewallet
+      POSTGRES_DB: wisewallet
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}
+    volumes:
+      - db:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD", "pg_isready", "-U", "wisewallet"]
+      interval: 5s
+      retries: 12
+
+  # Rate-limit counters only, so nothing is stored
+  redis:
+    image: redis:8-alpine
+    restart: unless-stopped
+    command: ["redis-server", "--save", "", "--maxmemory", "64mb", "--maxmemory-policy", "allkeys-lru"]
+
+  migrate:
+    <<: *backend
+    restart: "no"
+    command: ["python", "manage.py", "migrate", "--noinput"]
+    depends_on:
+      db:
+        condition: service_healthy
+
+  backend:
+    <<: *backend
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+      redis:
+        condition: service_started
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request as r; r.urlopen('http://localhost:8000/api/health/', timeout=3)"]
+      interval: 15s
+      start_period: 20s
+
+  # Posts due recurring payments, creates notifications and sends emails
+  scheduler:
+    <<: *backend
+    command: ["python", "manage.py", "process_scheduled", "--every", "30"]
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+
+  web:
+    build: ./frontend
+    image: wisewallet-web
+    restart: unless-stopped
+    # Only this machine can reach it. Put a TLS proxy in front to publish it.
+    ports:
+      - "127.0.0.1:${WEB_PORT:-8080}:8080"
+    depends_on:
+      backend:
+        condition: service_healthy
+
+volumes:
+  db:
+  media:

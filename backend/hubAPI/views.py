@@ -1,285 +1,210 @@
-import os
-from django.http import JsonResponse
-from django.db.models import QuerySet, Sum
-from .utils import custom_server_error_response, custom_success_response, custom_user_error_response
-from hubModels.serializers import MyTokenObtainPairSerializer, MyTokenRefreshSerializer
-from hubModels.models import HubUser, Transaction
-from rest_framework.response import Response
+"""
+The original API, kept so that existing clients continue to work.
+
+New code should use /api/v1/. Response shapes are unchanged, with one deliberate
+exception: the refresh endpoint no longer puts the refresh token in the body.
+"""
+from datetime import date, timedelta
+
+from django.shortcuts import get_object_or_404
+from django.utils.dateparse import parse_datetime
+from drf_spectacular.utils import extend_schema
+from rest_framework import exceptions
 from rest_framework.decorators import api_view, permission_classes
+from rest_framework.permissions import AllowAny
+from rest_framework.response import Response
 from rest_framework.views import APIView
-from rest_framework.permissions import IsAuthenticated
-from rest_framework.parsers import FileUploadParser
-from hubModels.serializers import SavingPlanSerializer, WalletSerializer, TransactionSerializer
-from rest_framework_simplejwt.tokens import RefreshToken
-from rest_framework_simplejwt.views import TokenObtainPairView, TokenRefreshView
-from datetime import date
-from datetime import timedelta
+
+from accounts import session
+from accounts.serializers import BalanceSerializer, RegisterSerializer
+from accounts.views import LoginView, RefreshView, rotate
+from core import ledger
+from core.periods import month_of, user_today
 from hubModels.models import CustomLabel
-from hubModels.serializers import LabelSerializer
-from hubModels.importer import PDFInvoiceImporter, InvoiceProcessingException
-from django.conf import settings
-from django.db.models.functions import TruncDate
+from transactions.serializers import CategorySerializer, TransactionSerializer
+from transactions.views import import_invoice_files, limited_file
+
+LEGACY_DATE = '%m-%d-%Y'
 
 
-class MyTokenObtainPairView(TokenObtainPairView):
-    serializer_class = MyTokenObtainPairSerializer
-
-    def finalize_response(self, request, response, *args, **kwargs):
-        print("aT: " + response.data.get('access'))
-        if response.data.get('refresh'):
-            response.set_cookie(
-                key=settings.SIMPLE_JWT["AUTH_COOKIE"],
-                value=response.data['refresh'],
-                # domain=settings.SIMPLE_JWT["AUTH_COOKIE_DOMAIN"],
-                # path=settings.SIMPLE_JWT["AUTH_COOKIE_PATH"],
-                expires=settings.SIMPLE_JWT["ACCESS_TOKEN_LIFETIME"],
-                secure=settings.SIMPLE_JWT["AUTH_COOKIE_SECURE"],
-                httponly=settings.SIMPLE_JWT["AUTH_COOKIE_HTTP_ONLY"],
-                samesite=settings.SIMPLE_JWT["AUTH_COOKIE_SAMESITE"],
-            )
-            del response.data['refresh']
-        return super().finalize_response(request, response, *args, **kwargs)
+def success(message):
+    return Response({'success': True, 'message': message})
 
 
-class MyTokenRefreshView(TokenRefreshView):
-    serializer_class = MyTokenRefreshSerializer
+@extend_schema(exclude=True)
+class LegacyAPIView(APIView):
+    """Errors on this API carry ``success`` and ``message``."""
+    def handle_exception(self, exc):
+        response = super().handle_exception(exc)
+        if isinstance(response.data, dict) and 'message' not in response.data:
+            response.data.update(success=False, message=str(response.data.get('detail', '')))
+        return response
+
+    @property
+    def wallet(self):
+        return self.request.user.get_wallet()
+
+
+def label_data(label):
+    return {'id': label.pk, 'name': label.name, 'color': label.color} if label else None
+
+
+def transaction_data(t):
+    return {
+        'id': t.pk, 'value': str(-t.value if t.is_refund else t.value), 'date': t.date.strftime(LEGACY_DATE),
+        'type': t.type, 'title': t.title, 'label': label_data(t.label), 'recurrent': False, 'amount': None,
+        'duration': None, 'imported': t.imported,
+    }
+
+
+@extend_schema(exclude=True)
+class LegacyLoginView(LoginView):
+    def post(self, request, *args, **kwargs):
+        response = super().post(request, *args, **kwargs)
+        response.data = {'access': response.data['access']}
+        return response
+
+
+@extend_schema(exclude=True)
+class LegacyRefreshView(RefreshView):
+    def post(self, request):
+        try:
+            access, refresh = rotate(request)
+        except exceptions.APIException as error:
+            return Response({'error': str(error.detail)}, status=403)
+        return session.set_cookie(Response({'access_token': access}), refresh)
+
+
+@extend_schema(exclude=True)
+class LegacyRegisterView(APIView):
+    permission_classes = [AllowAny]
+    authentication_classes = []
+    throttle_scope = 'register'
 
     def post(self, request):
-        refresh_token = request.COOKIES.get('refresh_token')
-
-        if not refresh_token:
-            print('error: Refresh token is required')
-            return Response({'error': 'Refresh token is required'}, status=403)
-
-        try:
-            token = RefreshToken(refresh_token)
-            access_token = str(token.access_token)
-            print("new aT: " + access_token)
-            return Response({'access_token': access_token, 'refresh_token': refresh_token})
-        except Exception as e:
-            print(str(e))
-            return Response({'error': str(e)}, status=403)
-
-    def finalize_response(self, request, response, *args, **kwargs):
-        if response.data.get('refresh'):
-            response.set_cookie(
-                key=settings.SIMPLE_JWT["AUTH_COOKIE"],
-                value=response.data['refresh'],
-                # domain=settings.SIMPLE_JWT["AUTH_COOKIE_DOMAIN"],
-                # path=settings.SIMPLE_JWT["AUTH_COOKIE_PATH"],
-                expires=settings.SIMPLE_JWT["ACCESS_TOKEN_LIFETIME"],
-                secure=settings.SIMPLE_JWT["AUTH_COOKIE_SECURE"],
-                httponly=settings.SIMPLE_JWT["AUTH_COOKIE_HTTP_ONLY"],
-                samesite=settings.SIMPLE_JWT["AUTH_COOKIE_SAMESITE"],
-            )
-            del response.data['refresh']
-        return super().finalize_response(request, response, *args, **kwargs)
+        serializer = RegisterSerializer(data={
+            'first_name': request.data.get('firstName'), 'last_name': request.data.get('lastName') or '',
+            'email': request.data.get('email'), 'password': request.data.get('password')})
+        serializer.is_valid(raise_exception=True)
+        serializer.save()
+        return Response('ok')
 
 
-class WalletAPIView(APIView):
-    permission_classes = (IsAuthenticated,)
-    serializer_class = WalletSerializer
-
+class WalletAPIView(LegacyAPIView):
     def get(self, request):
-        user: HubUser = request.user
-
-        wallet = user.get_wallet()
-        wallet_serialized = WalletSerializer(wallet)
-
-        return Response(wallet_serialized.data)
+        month = month_of(user_today(request.user))
+        totals = ledger.totals(self.wallet.transactions.between(month.start, month.end))
+        return Response({
+            'current_amount': str(ledger.net_worth(self.wallet)['total_balance']),
+            'monthly_earnings': totals.income,
+            'monthly_expenses': totals.expense,
+            'labels': [label_data(label) for label in self.wallet.labels.all()],
+        })
 
     def put(self, request):
-        user: HubUser = request.user
-        wallet = user.get_wallet()
-
-        try:
-            value = float(request.data)
-        except (ValueError, TypeError):
-            return custom_user_error_response("Entered value needs to be a number. Please try again.", 422)
-
-        wallet.set_balance(value)
-
-        return custom_success_response("Wallet's balance successfully updated!")
+        serializer = BalanceSerializer(data={'balance': request.data})
+        if not serializer.is_valid():
+            return Response({'success': False, 'message': 'Entered value needs to be a number. Please try again.'},
+                            status=422)
+        # "Balance" here is the total; the difference goes to the default account
+        account = self.wallet.default_account
+        others = ledger.net_worth(self.wallet)['total_balance'] - ledger.account_balances(self.wallet)[account.pk]
+        ledger.set_balance(account, serializer.validated_data['balance'] - others)
+        return success("Wallet's balance successfully updated!")
 
 
-class TransactionAPIView(APIView):
-    permission_classes = (IsAuthenticated,)
-    serializer_class = TransactionSerializer
-
+class TransactionAPIView(LegacyAPIView):
     def post(self, request):
-        user: HubUser = request.user
-
         data = request.data
-        transaction = Transaction.create_from_json(data, user_pk=user.pk)
-
-        # TODO: Change response to message string
-        return custom_success_response("Transaction created with success!")
+        if data.get('recurrent'):
+            raise exceptions.ValidationError('Create recurring transactions with /api/v1/recurring/.')
+        when = parse_datetime(str(data.get('date', '')))
+        if when is None:
+            raise exceptions.ValidationError({'date': 'Use an ISO 8601 date and time.'})
+        label = data.get('label') or {}
+        serializer = TransactionSerializer(context={'request': request}, data={
+            'title': data.get('title'), 'type': data.get('type'), 'amount': data.get('value'),
+            'date': when.date(), 'category': label.get('id') or None,
+            'affects_balance': bool(data.get('updateWallet', False)),
+        })
+        serializer.is_valid(raise_exception=True)
+        serializer.save(wallet=self.wallet)
+        return success('Transaction created with success!')
 
     def delete(self, request, transaction_pk):
-        user: HubUser = request.user
-
-        if not transaction_pk:
-            return custom_server_error_response("No transaction id was given. Please try again.")
-
-        transaction = Transaction.objects.get(pk=transaction_pk)
-
-        # Transaction does not belong to the requesting user
-        if not transaction.is_from_wallet(user.get_wallet()):
-            raise PermissionError()
-
-        transaction.delete()
-
-        return custom_success_response("Transaction deleted with success!")
+        get_object_or_404(self.wallet.transactions, pk=transaction_pk).delete()
+        return success('Transaction deleted with success!')
 
 
-class LabelAPIView(APIView):
-    permission_classes = (IsAuthenticated,)
-    serializer_class = LabelSerializer
-
+class TransactionListView(LegacyAPIView):
     def get(self, request):
-        user: HubUser = request.user
+        """chart_type: 0 rows, 1 expenses per day, 2 expenses per label."""
+        params = request.query_params
+        try:
+            start, end = (date.fromisoformat(params[k]) if params.get(k) else None for k in ('start_date', 'end_date'))
+            limit, chart_type = int(params.get('limit') or 0), int(params.get('chart_type') or 0)
+        except ValueError:
+            raise exceptions.ValidationError('Dates must be YYYY-MM-DD, and limit and chart_type whole numbers.') from None
+        rows = self.wallet.transactions.select_related('label')
+        if start and end:
+            rows = rows.between(start, end)
 
-        labels = user.get_labels()
-        serializer = self.serializer_class(labels, many=True)
+        if chart_type == 1:
+            if not (start and end) or not 0 <= (end - start).days <= 3660:
+                raise exceptions.ValidationError('This chart needs start_date and end_date, at most ten years apart.')
+            by_day = ledger.totals_by(rows, 'date')
+            days = (start + timedelta(days=n) for n in range((end - start).days + 1))
+            return Response([{'date': d.strftime(LEGACY_DATE), 'value': by_day[d].expense if d in by_day else 0}
+                             for d in days])
+        if chart_type == 2:
+            return Response([
+                {'label_name': c['name'], 'label_color': c['color'], 'value': c['total']}
+                for c in ledger.spending_by_category(rows) if c['category_id']])
+        if limit > 0:
+            rows = rows[:limit]
+        return Response([transaction_data(t) for t in rows])
 
-        return Response(serializer.data)
+
+class LabelAPIView(LegacyAPIView):
+    def get(self, request):
+        return Response([label_data(label) for label in self.wallet.labels.all()])
 
     def post(self, request):
-        user: HubUser = request.user
-
-        data = request.data
-        CustomLabel.create_from_json(data, user_pk=user.pk)
-
-        return custom_success_response("Label created with success!")
+        serializer = CategorySerializer(context={'request': request}, data={
+            'name': request.data.get('name'), 'color': request.data.get('color'), 'kind': CustomLabel.ANY})
+        serializer.is_valid(raise_exception=True)
+        serializer.save(wallet=self.wallet)
+        return success('Label created with success!')
 
     def delete(self, request, label_pk):
-        user: HubUser = request.user
-
-        if not label_pk:
-            return custom_server_error_response("No label id was given. Please try again.")
-
-        label = CustomLabel.objects.get(pk=label_pk)
-
-        # Transaction does not belong to the requesting user
-        if not label.is_from_wallet(user.get_wallet()):
-            raise PermissionError()
-
-        label.delete()
-
-        return custom_success_response("Label deleted with success!")
+        get_object_or_404(self.wallet.labels, pk=label_pk).delete()
+        return success('Label deleted with success!')
 
 
-class ImportInvoicesAPIView(APIView):
-    permission_classes = (IsAuthenticated,)
+class SavingPlanListView(LegacyAPIView):
+    def get(self, request):
+        return Response([{
+            'title': p.title, 'amount': str(p.amount), 'active': p.active, 'goal_date': p.goal_date,
+            'description': p.description} for p in self.wallet.saving_plans.all()])
+
+
+class ImportInvoicesAPIView(LegacyAPIView):
+    throttle_scope = 'import'
 
     def post(self, request):
-        user: HubUser = request.user
-
-        files_list = request.FILES.getlist('files[]')
-
-        institution = request.query_params.get('institution')
-        update_wallet = bool(request.query_params.get('updateWallet', False))
-        transaction_type = request.query_params.get('type', None)
-
-        if update_wallet and not transaction_type:
-            # Update wallet has no effect if transaction type is None
-            update_wallet = False
-
-        file_path = 'hubAPI/imported_files/buffer.pdf'
-
-        for uploaded_file in files_list:
-            with open(file_path, 'wb') as file:
-                file.write(uploaded_file.read())
-
-            optional_data = {'update_wallet': update_wallet, 'type': transaction_type}
-
-            try:
-                invoice_dict = PDFInvoiceImporter(file_path, institution).process_file()
-            except:
-                os.remove(file_path)
-                return custom_user_error_response(InvoiceProcessingException.message)
-
-            os.remove(file_path)
-
-            if not invoice_dict.get('value') and not invoice_dict.get('date'):
-                return custom_user_error_response(InvoiceProcessingException.message)
-
-            try:
-                Transaction.create_from_import(imported_data=invoice_dict, optional_data=optional_data, user=user)
-            except:
-                return custom_user_error_response('Something went wrong. Please try again.')
-
-        return custom_success_response('Invoices were successfully imported. Please finish updating your transactions.')
+        files = [limited_file(f) for f in request.FILES.getlist('files[]')[:20]]
+        type_ = request.query_params.get('type') or None
+        if type_ not in (None, 'EXPENSE', 'EARNING'):
+            raise exceptions.ValidationError({'type': 'Use EXPENSE or EARNING.'})
+        import_invoice_files(
+            self.wallet, files, request.query_params.get('institution'), type_=type_,
+            affects_balance=bool(type_) and request.query_params.get('updateWallet') in ('1', 'true'))
+        return success('Invoices were successfully imported. Please finish updating your transactions.')
 
 
+@extend_schema(exclude=True)
 @api_view(['GET'])
+@permission_classes([AllowAny])
 def get_routes(request):
-    routes = [
-        '/api/token',
-        '/api/token/refresh',
-        '/api/register',
-        '/api/wallet',
-        '/api/savingplans',
-        '/api/transactions',
-        '/api/transaction',
-    ]
-
-    return Response(routes)
-
-
-@api_view(['POST'])
-# @permission_classes([IsAuthenticated])
-def create_user(request):
-    data = request.data
-    user = HubUser.create_from_json(data)
-    return Response("ok")
-
-
-@api_view(['GET'])
-@permission_classes([IsAuthenticated])
-def get_saving_plans(request):
-    user: HubUser = request.user
-
-    saving_plans = user.get_wallet().get_saving_plans()
-    saving_plans_serialized = SavingPlanSerializer(saving_plans, many=True)
-
-    return Response(saving_plans_serialized.data)
-
-
-@api_view(['GET'])
-@permission_classes([IsAuthenticated])
-def get_transactions(request):
-    user: HubUser = request.user
-    transactions: QuerySet
-
-    start_date_str = request.query_params.get('start_date')
-    end_date_str = request.query_params.get('end_date')
-    # number of transactions returned
-    limit = request.query_params.get('limit')
-    # return only values grouped by date for charts
-    chart_type = request.query_params.get('chart_type')
-
-    transactions = user.get_wallet().get_transactions()
-
-    if start_date_str and end_date_str:
-        start_date = date.fromisoformat(start_date_str)
-        end_date = date.fromisoformat(end_date_str)
-
-        transactions = transactions.get_in_range(start_date, end_date)
-
-    if limit and int(limit) > 0:
-        transactions = transactions[:int(limit)]
-
-    if int(chart_type) == 0:
-        transactions_serialized = TransactionSerializer(transactions, many=True)
-        return Response(transactions_serialized.data)
-
-    if int(chart_type) == 1:
-        # CHART TYPE == 1: Bar chart grouping by dates
-        grouped_transactions_list = transactions.expenses().group_by_dates().add_empty_dates(start_date, end_date)
-
-    elif int(chart_type) == 2:
-        # CHART TYPE == 2: Pie chart grouping by labels
-        grouped_transactions_list = transactions.expenses().group_by_labels()
-
-    return Response(grouped_transactions_list)
+    return Response(['/api/token', '/api/token/refresh', '/api/register', '/api/wallet', '/api/savingplans',
+                     '/api/transactions', '/api/transaction', '/api/v1/', '/api/docs/'])
