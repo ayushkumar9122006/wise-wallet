@@ -74,3 +74,16 @@ it("returns to sign in when the session has ended", async () => {
   await waitFor(() => expect(screen.getByText("Welcome back")).toBeVisible());
   expect(screen.queryByText("$1,234.56")).not.toBeInTheDocument();
 });
+
+it("shows and hides the password without losing it", async () => {
+  server.use(signedOut);
+  const { person } = open("/auth/sign-in");
+  const input = await screen.findByLabelText("Password");
+  await person.type(input, "a-long-password");
+  expect(input).toHaveAttribute("type", "password");
+  await person.click(screen.getByRole("button", { name: "Show password" }));
+  expect(input).toHaveAttribute("type", "text");
+  expect(input).toHaveValue("a-long-password");
+  await person.click(screen.getByRole("button", { name: "Hide password" }));
+  expect(input).toHaveAttribute("type", "password");
+});

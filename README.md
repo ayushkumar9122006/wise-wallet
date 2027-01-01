@@ -1,34 +1,153 @@
-# WiseWallet
+<div align="center">
 
-A personal finance app: see where your money goes, plan budgets and goals, and ask questions about your own numbers.
-Built with **Django** and **React**. You run it yourself, so your records stay with you.
+# 💰 WiseWallet
 
-![Overview](docs/images/overview.png)
+**See where your money goes, plan budgets and goals, and ask questions about your own numbers.**
 
-<details>
-<summary>More screenshots (demo data)</summary>
+A self-hosted personal finance app, so your records stay with you.
 
-![Analytics](docs/images/analytics.png)
-![Assistant](docs/images/assistant.png)
-![Dark mode](docs/images/overview-dark.png)
+![Django](https://img.shields.io/badge/Django-5.2-092E20?logo=django&logoColor=white)
+![React](https://img.shields.io/badge/React-18-20232A?logo=react&logoColor=61DAFB)
+![TypeScript](https://img.shields.io/badge/TypeScript-5-3178C6?logo=typescript&logoColor=white)
+![PostgreSQL](https://img.shields.io/badge/PostgreSQL-16-4169E1?logo=postgresql&logoColor=white)
+![Docker](https://img.shields.io/badge/Docker-Compose-2496ED?logo=docker&logoColor=white)
 
-</details>
+[Screenshots](#screenshots) · [Features](#features) · [Workflows](#workflows) · [Setup](#setup) · [Development](#development) · [Contributor](#contributor)
+
+</div>
+
+<img src="docs/images/overview.png" alt="Overview screen" width="100%">
+
+## Screenshots
+
+All figures are invented demo data.
+
+<table>
+<tr>
+<td width="50%" valign="top"><b>Transactions</b><br><img src="docs/images/transactions.png" alt="Transactions" width="100%"></td>
+<td width="50%" valign="top"><b>Budgets</b><br><img src="docs/images/budgets.png" alt="Budgets" width="100%"></td>
+</tr>
+<tr>
+<td width="50%" valign="top"><b>Savings goals</b><br><img src="docs/images/goals.png" alt="Savings goals" width="100%"></td>
+<td width="50%" valign="top"><b>Recurring payments</b><br><img src="docs/images/recurring.png" alt="Recurring payments" width="100%"></td>
+</tr>
+<tr>
+<td width="50%" valign="top"><b>Analytics and forecast</b><br><img src="docs/images/analytics.png" alt="Analytics and forecast" width="100%"></td>
+<td width="50%" valign="top"><b>Assistant</b><br><img src="docs/images/assistant.png" alt="Assistant" width="100%"></td>
+</tr>
+<tr>
+<td width="50%" valign="top"><b>Reports</b><br><img src="docs/images/reports.png" alt="Reports" width="100%"></td>
+<td width="50%" valign="top"><b>Dark mode</b><br><img src="docs/images/overview-dark.png" alt="Dark mode" width="100%"></td>
+</tr>
+<tr>
+<td width="50%" valign="top"><b>Sign in, with show password</b><br><img src="docs/images/sign-in.png" alt="Sign in, with show password" width="100%"></td>
+</tr>
+</table>
+
+**On a phone**
+
+<p>
+<img src="docs/images/mobile-overview.png" alt="Overview on a phone" width="260">
+<img src="docs/images/mobile-budgets.png" alt="Budgets on a phone" width="260">
+</p>
 
 ## Features
 
-- **Overview**: balance, income, expenses, savings rate, net worth and health indicators by week, month, quarter,
-  year or custom dates. A running month is compared with the same days of the previous one.
-- **Transactions**: income, expenses, transfers and refunds; accounts, categories with subcategories, notes, payment
-  methods and receipts; search and filters; duplicate warnings; CSV import with a preview; CSV and Excel export;
-  PDF receipts for Brazilian PIX payments (Santander and Banco do Brasil).
-- **Budgets**: weekly, monthly or custom, with carry-over, warnings at 70, 90 and 100 %, and suggestions from your spending.
-- **Savings goals**: what you planned and what you actually set aside, kept apart, with an estimated finish date and an emergency fund planner.
-- **Recurring payments**: recorded on the day they are due in your timezone, never twice, with pause and reminders.
-- **Analytics**: expense and income forecast with a likely range and a check against past months, trends, unusual spending.
-- **Assistant**: answers questions about your finances. It works without AI; with an API key, a language model
-  chooses what to look up and writes the reply.
-- **Receipt scanning**: reads merchant, date, total and items on your server. Nothing is saved until you confirm it.
-- **Reports** with Excel export, **notifications** in the app and by email, light and dark mode, phone to desktop.
+| Area | What you get |
+|---|---|
+| 📊 **Overview** | Balance, income, expenses, savings rate, net worth and health indicators, for a week, month, quarter, year or custom dates |
+| 💳 **Transactions** | Income, expenses, transfers and refunds; search and filters; duplicate warnings; CSV import with preview; CSV and Excel export; PIX PDF receipts (Santander, Banco do Brasil) |
+| 🎯 **Budgets** | Weekly, monthly or custom, with carry-over, warnings at 70, 90 and 100 %, and suggestions from your spending |
+| 🐖 **Savings goals** | Planned and actual contributions, estimated finish date, emergency fund planner |
+| 🔁 **Recurring payments** | Recorded on the due date in your timezone, never twice, with pause and reminders |
+| 📈 **Analytics** | Forecast with a likely range, checked against past months; trends and unusual spending |
+| 🤖 **Assistant** | Answers questions about your finances, with or without an AI key |
+| 🧾 **Receipt scanning** | Reads merchant, date, total and items on your server; nothing is saved until you confirm |
+| 🔔 **Reports and alerts** | Excel reports, notifications in the app and by email |
+| 🌗 **Everywhere** | Light and dark mode, from phone to desktop |
+
+**Security:** short-lived access token kept in memory, rotating `httpOnly` refresh cookie, rate limits on sign-in,
+private receipt files and an audit log.
+
+## Tech stack
+
+| Layer | Tools |
+|---|---|
+| Backend | Python 3.12, Django 5.2, Django REST Framework, SimpleJWT, scikit-learn, Tesseract, gunicorn |
+| Frontend | React 18, TypeScript, Vite, MUI, TanStack Query, react-hook-form, zod, ApexCharts |
+| Data | PostgreSQL (SQLite in development), Redis |
+| Delivery | Docker Compose, nginx |
+
+## Workflows
+
+### How the parts fit together
+
+```mermaid
+flowchart LR
+    U([Browser]) --> N[nginx<br>React app]
+    N -->|/api| A[Django REST API]
+    A --> D[(PostgreSQL)]
+    A --> R[(Redis<br>rate limits)]
+    A -.->|optional| L[AI provider]
+    S[Scheduler] --> D
+```
+
+### Using the app
+
+```mermaid
+flowchart LR
+    A[Create account] --> B[Add accounts<br>and balances]
+    B --> C[Add transactions:<br>by hand, CSV or receipt]
+    C --> D[Set budgets, goals<br>and recurring payments]
+    D --> E[Read overview,<br>analytics and reports]
+    E --> F[Ask the assistant]
+    D --> G[Get notifications]
+```
+
+### Signing in
+
+```mermaid
+sequenceDiagram
+    participant B as Browser
+    participant A as API
+    B->>A: Email and password
+    A-->>B: Access token (5 min) + httpOnly refresh cookie
+    B->>A: Requests with the access token
+    B->>A: Token expired: refresh with the cookie
+    A-->>B: New access token and new cookie
+    B->>A: Sign out
+    A-->>B: Refresh token revoked, cookie cleared
+```
+
+### Importing a CSV file or a receipt
+
+```mermaid
+flowchart LR
+    F[Choose CSV] --> P[Preview:<br>readable, duplicates, errors]
+    P -->|Confirm| S[(Saved)]
+    I[Upload receipt] --> O[Text read on<br>your server]
+    O --> C[You check and correct]
+    C -->|Save| S
+```
+
+### Asking the assistant
+
+```mermaid
+flowchart TD
+    Q[Your question] --> K{AI key set?}
+    K -->|No| R[Match the question to a lookup]
+    K -->|Yes| M[Model chooses lookups]
+    R --> T[Read-only lookups<br>of your own data]
+    M --> T
+    T --> V{Model wrote text with<br>amounts found in the data?}
+    V -->|Yes| AI[Figures plus model text]
+    V -->|No text, or rejected| C[Figures plus calculated answer]
+```
+
+### Background work
+
+Every 30 minutes the scheduler records due recurring payments and creates notifications and emails. It is safe to
+run twice, and opening the app does the same for the signed-in user.
 
 ## Setup
 
@@ -186,6 +305,15 @@ the original `/api/` endpoints still work. Amounts are decimal strings, and erro
   `docker compose exec backend python manage.py changepassword <email>`.
 - No direct bank connections: use CSV import. Nubank PDF receipts are not supported.
 - Transactions dated in the future already count in account balances.
+
+## Contributor
+
+| | |
+|---|---|
+| **Ayush Kumar** | [@ayushkumar9122006](https://github.com/ayushkumar9122006) |
+
+Found a bug or have an idea? Open an [issue](https://github.com/ayushkumar9122006/wise-wallet/issues).
+If the project helps you, a ⭐ is appreciated.
 
 ## About the project
 

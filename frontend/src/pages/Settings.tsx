@@ -18,7 +18,7 @@ import { ColorPreference, useColorMode } from "../colorModeContext";
 import { Dot } from "../components/data";
 import { ConfirmDialog, FormDialog } from "../components/dialogs";
 import { Loaded } from "../components/feedback";
-import { CheckboxInput, MoneyInput, SearchableInput, TextInput } from "../components/fields";
+import { CheckboxInput, MoneyInput, SearchableInput, TextInput, PasswordField } from "../components/fields";
 import { PageHeader, Section } from "../components/layout";
 import { useAccounts, useCategories } from "../features/choices";
 import { optionalId, required, signedMoney, useServerErrors } from "../forms";
@@ -270,7 +270,7 @@ function Security() {
           api.delete("/auth/me/", { data: { password } }).then(signOut).catch((error) => { setDeleteError(errorMessage(error)); setBusy(false); });
         }}>
           <Typography variant="body2">This cannot be undone. Enter your password to confirm.</Typography>
-          <TextField type="password" label="Password" value={password} onChange={(e) => setPassword(e.target.value)} autoComplete="current-password" autoFocus />
+          <PasswordField label="Password" value={password} onChange={(e) => setPassword(e.target.value)} autoComplete="current-password" autoFocus />
         </FormDialog>
       )}
     </Stack>
