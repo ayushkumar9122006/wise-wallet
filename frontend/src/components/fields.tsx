@@ -1,7 +1,9 @@
+import VisibilityIcon from "@mui/icons-material/Visibility";
+import VisibilityOffIcon from "@mui/icons-material/VisibilityOff";
 import {
-  Autocomplete, Box, Checkbox, FormControlLabel, FormHelperText, InputAdornment, MenuItem, TextField, TextFieldProps,
+  Autocomplete, Box, Checkbox, FormControlLabel, FormHelperText, IconButton, InputAdornment, MenuItem, TextField, TextFieldProps,
 } from "@mui/material";
-import { ReactNode } from "react";
+import { ReactNode, useState } from "react";
 import { Control, Controller, FieldPath, FieldValues } from "react-hook-form";
 
 interface Base<T extends FieldValues> {
@@ -19,16 +21,40 @@ interface Option {
   disabled?: boolean;
 }
 
+/** A password field with an eye button to show what was typed. */
+export function PasswordField({ label, InputProps, ...props }: Omit<TextFieldProps, "type" | "label"> & { label: string }) {
+  const [visible, setVisible] = useState(false);
+  return (
+    <TextField {...props} label={label} type={visible ? "text" : "password"}
+      // A visible password must not be "corrected" by the browser
+      inputProps={{ autoCapitalize: "none", autoCorrect: "off", spellCheck: false, ...props.inputProps }}
+      InputProps={{ ...InputProps, endAdornment: (
+        <InputAdornment position="end">
+          <IconButton size="small" edge="end" aria-label={`${visible ? "Hide" : "Show"} ${label.toLowerCase()}`}
+            onMouseDown={(event) => event.preventDefault()} onClick={() => setVisible(!visible)}>
+            {visible ? <VisibilityOffIcon fontSize="small" /> : <VisibilityIcon fontSize="small" />}
+          </IconButton>
+        </InputAdornment>
+      ) }} />
+  );
+}
+
 export function TextInput<T extends FieldValues>({ control, name, label, helperText, options, ...props }:
   Base<T> & { options?: Option[] } & Omit<TextFieldProps, "name" | "label">) {
   return (
-    <Controller control={control} name={name} render={({ field: { ref, ...field }, fieldState }) => (
-      <TextField {...props} {...field} value={field.value ?? ""} inputRef={ref} label={label} select={Boolean(options)}
-        error={Boolean(fieldState.error)} helperText={fieldState.error?.message ?? helperText}
-        InputLabelProps={props.type === "date" ? { shrink: true } : props.InputLabelProps}>
-        {options?.map((o) => <MenuItem key={o.value} value={o.value} disabled={o.disabled}>{o.label}</MenuItem>)}
-      </TextField>
-    )} />
+    <Controller control={control} name={name} render={({ field: { ref, ...field }, fieldState }) => {
+      const common = {
+        ...props, ...field, value: field.value ?? "", inputRef: ref, label,
+        error: Boolean(fieldState.error), helperText: fieldState.error?.message ?? helperText,
+      };
+      if (props.type === "password") return <PasswordField {...common} />;
+      return (
+        <TextField {...common} select={Boolean(options)}
+          InputLabelProps={props.type === "date" ? { shrink: true } : props.InputLabelProps}>
+          {options?.map((o) => <MenuItem key={o.value} value={o.value} disabled={o.disabled}>{o.label}</MenuItem>)}
+        </TextField>
+      );
+    }} />
   );
 }
 

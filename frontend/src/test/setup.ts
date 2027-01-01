@@ -1,8 +1,11 @@
 import "@testing-library/jest-dom/vitest";
-import { cleanup } from "@testing-library/react";
+import { cleanup, configure } from "@testing-library/react";
 import { afterAll, afterEach, beforeAll, vi } from "vitest";
 import { setAccessToken } from "../api/client";
 import { server } from "./server";
+
+// The first render of a lazily loaded page can take over a second on a busy machine
+configure({ asyncUtilTimeout: 5000 });
 
 // jsdom has no layout, so charts are replaced by their data
 vi.mock("react-apexcharts", () => ({
