@@ -2,8 +2,9 @@
 name: wisewallet
 
 x-backend: &backend
+  # No shared `image:` name. The services build in parallel, and Docker fails when
+  # two of them save the same name at once. Layers are still built and stored once.
   build: ./backend
-  image: wisewallet-backend
   restart: unless-stopped
   env_file: .env
   environment:
